@@ -824,6 +824,11 @@
         </section>
         <section class="panel stack">
           <h3>السلة</h3>
+          <button class="cart-order-type-btn" data-action="chooseType">
+            <span>نوع الطلب الحالي</span>
+            <strong>${escapeHtml(orderTypeLabel(state.orderType))}</strong>
+            <em>تغيير</em>
+          </button>
           ${state.cart.map(line => `<div class="cart-line">
             <div><strong>${escapeHtml(line.name)}</strong><p class="muted">${escapeHtml(line.optionName)} - ${K.fmt(line.price)}</p></div>
             <div class="qty"><button data-dec="${line.cartId}">-</button><strong>${line.quantity}</strong><button data-inc="${line.cartId}">+</button></div>
