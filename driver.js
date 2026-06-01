@@ -16,34 +16,44 @@
   const read = (key, fallback) => {
     try { return JSON.parse(localStorage.getItem(key) || JSON.stringify(fallback)); } catch { return fallback; }
   };
+  const write = (key, value) => {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+  };
+
   const state = {
     driverName: localStorage.getItem("kd_driver_name") || "",
+    driverStatus: localStorage.getItem("kd_driver_status") || "متاح",
     orders: [],
     toast: "",
     loading: true,
+    connectionError: "",
     canInstallApp: false,
-    soundReady: false,
-    seenIds: read("kd_driver_seen_ids", [])
+    seenIds: read("kd_driver_seen_ids", []),
+    popupOrderId: "",
+    popupCount: 0,
+    updatingIds: new Set()
   };
   let deferredInstallPrompt = null;
+  let toastTimer = null;
 
-  const deliveryStatuses = [
-    "جاهز للتسليم",
-    "مع السائق",
-    "استلم السائق الطلب",
-    "بالطريق للزبون",
-    "وصل السائق للزبون",
-    "تم التسليم",
-    "تعذر التسليم"
-  ];
+  const doneStatuses = ["تم التسليم"];
+  const failedStatuses = ["تعذر التسليم", "ملغي", "مرفوض"];
   const activeStatuses = ["جاهز", "جاهز للتسليم", "مع السائق", "استلم السائق الطلب", "بالطريق للزبون", "وصل السائق للزبون"];
 
   function esc(value) {
     return String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[char]));
   }
 
+  function orderStatus(order) {
+    return order.deliveryStatus || order.status || "مع السائق";
+  }
+
   function orderTime(order) {
-    return new Date(order.createdAtMs || order.createdAt?.toMillis?.() || Date.now());
+    return new Date(order.driverAssignedAtMs || order.createdAtMs || order.createdAt?.toMillis?.() || Date.now());
+  }
+
+  function shortId(order) {
+    return String(order.id || "").slice(0, 8);
   }
 
   function orderMapsUrl(order) {
@@ -70,52 +80,81 @@
   }
 
   function statusClass(status = "مع السائق") {
-    if (status.includes("تعذر")) return "canceled";
+    if (status.includes("تعذر") || status.includes("ملغي") || status.includes("مرفوض")) return "failed";
     if (status.includes("تم التسليم")) return "done";
-    if (status.includes("وصل")) return "ready";
-    if (status.includes("بالطريق")) return "driver";
-    if (status.includes("استلم")) return "accepted";
+    if (status.includes("وصل")) return "arrived";
+    if (status.includes("بالطريق")) return "onway";
+    if (status.includes("استلم")) return "picked";
     if (status.includes("جاهز")) return "ready";
     return "driver";
   }
 
-  function showToast(message) {
-    state.toast = message;
-    render();
-    window.setTimeout(() => {
-      state.toast = "";
-      render();
-    }, 2800);
-  }
-
-  function playNewOrderSignal() {
-    if (navigator.vibrate) navigator.vibrate([180, 80, 180]);
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const oscillator = ctx.createOscillator();
-      const gain = ctx.createGain();
-      oscillator.type = "square";
-      oscillator.frequency.value = 880;
-      gain.gain.value = 0.08;
-      oscillator.connect(gain);
-      gain.connect(ctx.destination);
-      oscillator.start();
-      window.setTimeout(() => {
-        oscillator.stop();
-        ctx.close();
-      }, 650);
-    } catch {}
+  function statusRank(order) {
+    const status = orderStatus(order);
+    if (!state.seenIds.includes(order.id)) return 0;
+    if (activeStatuses.includes(status)) return 1;
+    if (doneStatuses.includes(status)) return 3;
+    if (failedStatuses.includes(status)) return 4;
+    return 2;
   }
 
   function visibleOrders() {
     return state.orders
       .filter(order => order.driverDispatched === true)
       .filter(order => !state.driverName || String(order.driverName || order.captainName || "").trim() === state.driverName.trim())
-      .sort((a, b) => Number(b.driverAssignedAtMs || b.updatedAtMs || b.createdAtMs || 0) - Number(a.driverAssignedAtMs || a.updatedAtMs || a.createdAtMs || 0));
+      .sort((a, b) => {
+        const rank = statusRank(a) - statusRank(b);
+        if (rank) return rank;
+        return Number(b.driverAssignedAtMs || b.updatedAtMs || b.createdAtMs || 0) - Number(a.driverAssignedAtMs || a.updatedAtMs || a.createdAtMs || 0);
+      });
   }
 
-  function orderTotalToCollect(order) {
-    return Number(order.total || 0);
+  function driverStats(list = visibleOrders()) {
+    const active = list.filter(order => activeStatuses.includes(orderStatus(order)));
+    const done = list.filter(order => doneStatuses.includes(orderStatus(order)));
+    const failed = list.filter(order => failedStatuses.includes(orderStatus(order)));
+    const collected = done.reduce((sum, order) => sum + Number(order.total || 0), 0);
+    return { active, done, failed, collected };
+  }
+
+  function showToast(message) {
+    state.toast = message;
+    render();
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      state.toast = "";
+      render();
+    }, 3000);
+  }
+
+  function playNewOrderSignal() {
+    if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const gain = ctx.createGain();
+      gain.gain.value = 0.08;
+      gain.connect(ctx.destination);
+      [0, 220, 440].forEach(delay => {
+        const osc = ctx.createOscillator();
+        osc.type = "square";
+        osc.frequency.value = 880;
+        osc.connect(gain);
+        osc.start(ctx.currentTime + delay / 1000);
+        osc.stop(ctx.currentTime + delay / 1000 + 0.16);
+      });
+      window.setTimeout(() => ctx.close(), 900);
+    } catch {}
+  }
+
+  function renderSkeleton() {
+    return `<div class="driver-skeleton-list">${Array.from({ length: 3 }).map(() => `<div class="driver-skeleton-card"><span></span><b></b><i></i><em></em></div>`).join("")}</div>`;
+  }
+
+  function renderEmpty(message, detail) {
+    return `<div class="driver-empty">
+      <strong>${esc(message)}</strong>
+      <p>${esc(detail)}</p>
+    </div>`;
   }
 
   function renderOrderItems(order) {
@@ -128,91 +167,171 @@
     </div>`).join("")}</div>`;
   }
 
+  function canMoveTo(current, next) {
+    if (next === "استلم السائق الطلب") return !["تم التسليم", "تعذر التسليم", "ملغي"].includes(current);
+    if (next === "بالطريق للزبون") return ["استلم السائق الطلب"].includes(current);
+    if (next === "وصل السائق للزبون") return ["بالطريق للزبون"].includes(current);
+    if (next === "تم التسليم") return ["بالطريق للزبون", "وصل السائق للزبون"].includes(current);
+    if (next === "تعذر التسليم") return !["تم التسليم", "تعذر التسليم", "ملغي"].includes(current);
+    return true;
+  }
+
+  function renderStatusButtons(order) {
+    const current = orderStatus(order);
+    const buttons = [
+      { status: "استلم السائق الطلب", label: "📦 استلمت الطلب", className: "picked" },
+      { status: "بالطريق للزبون", label: "🛵 بالطريق", className: "onway" },
+      { status: "وصل السائق للزبون", label: "📍 وصلت", className: "arrived" },
+      { status: "تم التسليم", label: "✅ تم التسليم", className: "done" },
+      { status: "تعذر التسليم", label: "⚠ تعذر التسليم", className: "failed" }
+    ];
+    return `<div class="driver-status-actions">${buttons.map(button => {
+      const disabled = !canMoveTo(current, button.status) || current === button.status || state.updatingIds.has(order.id);
+      return `<button class="driver-status-btn status-${button.className}" data-driver-status="${order.id}" data-next-status="${button.status}" ${disabled ? "disabled" : ""}>${state.updatingIds.has(order.id) ? "جاري..." : button.label}</button>`;
+    }).join("")}</div>`;
+  }
+
   function renderOrderCard(order) {
     const maps = orderMapsUrl(order);
     const phone = order.customer?.phone || "";
-    const status = order.deliveryStatus || order.status || "مع السائق";
+    const status = orderStatus(order);
     const address = order.customer?.address || "";
-    const completeButton = ["تم التسليم", "تعذر التسليم"].includes(status) ? "" : `<button class="driver-complete-btn" data-driver-status="${order.id}" data-next-status="تم التسليم">إتمام الطلب</button>`;
-    return `<article class="driver-order-card status-${statusClass(status)}">
+    const assignedAt = order.driverAssignedAtMs ? new Date(order.driverAssignedAtMs).toLocaleString("ar-IQ") : "غير محدد";
+    return `<article id="driverOrder-${esc(order.id)}" class="driver-order-card status-${statusClass(status)}">
       <div class="driver-order-head">
-        <div><strong>#${esc(order.id.slice(0, 8))}</strong><span>${orderTime(order).toLocaleString("ar-IQ")}</span></div>
-        <span class="status-chip status-${statusClass(status)}">${esc(status)}</span>
+        <div><strong>#${esc(shortId(order))}</strong><span>أرسل للسائق: ${esc(assignedAt)}</span></div>
+        <span class="driver-status-badge status-${statusClass(status)}">${esc(status)}</span>
       </div>
       <div class="driver-customer">
         <h3>${esc(order.customer?.name || "زبون")}</h3>
-        <p>${esc(phone || "لا يوجد رقم")}</p>
-        <p>${esc(address || "هذا الطلب لا يحتوي على عنوان، يرجى الاتصال بالزبون.")}</p>
+        <p>📞 ${esc(phone || "لا يوجد رقم")}</p>
+        <p>📍 ${esc(address || "هذا الطلب لا يحتوي على عنوان، يرجى الاتصال بالزبون.")}</p>
         ${order.driverAdminNote ? `<p class="driver-note">ملاحظة الإدارة: ${esc(order.driverAdminNote)}</p>` : ""}
         ${order.notes ? `<p class="driver-note">ملاحظة الزبون: ${esc(order.notes)}</p>` : ""}
       </div>
       ${renderOrderItems(order)}
       <div class="driver-money">
         <span>التوصيل: ${K.fmt(order.deliveryFee || 0)}</span>
-        <strong>المبلغ المطلوب: ${K.fmt(orderTotalToCollect(order))}</strong>
+        <strong>المطلوب استلامه: ${K.fmt(order.total || 0)}</strong>
         <span>${esc(order.paymentStatus || "دفع عند الاستلام")}</span>
       </div>
-      ${completeButton}
       <div class="driver-actions">
-        ${phone ? `<a class="driver-btn" href="${esc(phoneLink(phone))}">اتصال</a><a class="driver-btn green" target="_blank" href="${esc(phoneLink(phone, "wa"))}">واتساب</a>` : ""}
-        ${maps ? `<a class="driver-btn" target="_blank" href="${esc(maps)}">Google Maps</a><a class="driver-btn" target="_blank" href="${esc(wazeUrl(order))}">Waze</a><button class="driver-btn" data-copy-map="${order.id}">نسخ الموقع</button>` : `<span class="driver-missing-map">لا يوجد موقع، يرجى الاتصال بالزبون.</span>`}
-        ${address ? `<button class="driver-btn" data-copy-address="${order.id}">نسخ العنوان</button>` : ""}
+        ${phone ? `<a class="driver-btn call" href="${esc(phoneLink(phone))}">☎ اتصال</a><a class="driver-btn whatsapp" target="_blank" href="${esc(phoneLink(phone, "wa"))}">واتساب</a>` : ""}
+        ${maps ? `<a class="driver-btn maps" target="_blank" href="${esc(maps)}">خرائط Google</a><a class="driver-btn waze" target="_blank" href="${esc(wazeUrl(order))}">Waze</a><button class="driver-btn copy" data-copy-map="${order.id}">نسخ الموقع</button>` : `<span class="driver-missing-map">لا يوجد موقع، يرجى الاتصال بالزبون.</span>`}
+        ${address ? `<button class="driver-btn copy" data-copy-address="${order.id}">نسخ العنوان</button>` : ""}
       </div>
-      <div class="driver-status-actions">
-        ${deliveryStatuses.map(next => `<button class="driver-status-btn status-${statusClass(next)}" data-driver-status="${order.id}" data-next-status="${esc(next)}" ${next === status ? "disabled" : ""}>${esc(next)}</button>`).join("")}
-      </div>
+      ${renderStatusButtons(order)}
     </article>`;
+  }
+
+  function renderNewOrderPopup() {
+    const order = state.orders.find(row => row.id === state.popupOrderId);
+    if (!order) return "";
+    return `<aside class="driver-new-popup">
+      <button class="driver-popup-close" data-action="closePopup">×</button>
+      <strong>طلب جديد وصل 🚗</strong>
+      <p>#${esc(shortId(order))} - ${esc(order.customer?.name || "زبون")}</p>
+      <small>${esc(order.customer?.address || "لا يوجد عنوان")}</small>
+      <b>${K.fmt(order.total || 0)}</b>
+      ${state.popupCount > 1 ? `<span>${state.popupCount} طلبات جديدة</span>` : ""}
+      <div>
+        <button class="driver-btn" data-action="viewPopupOrder" data-order-id="${esc(order.id)}">عرض الطلب</button>
+        <button class="driver-btn primary" data-driver-status="${esc(order.id)}" data-next-status="استلم السائق الطلب">قبول / استلام</button>
+      </div>
+    </aside>`;
   }
 
   function render() {
     const list = visibleOrders();
-    const active = list.filter(order => activeStatuses.includes(order.deliveryStatus || order.status));
-    const done = list.filter(order => ["تم التسليم", "تعذر التسليم"].includes(order.deliveryStatus || order.status));
+    const stats = driverStats(list);
+    const active = stats.active;
+    const done = stats.done;
+    const failed = stats.failed;
+    const busy = active.length > 0 || state.driverStatus === "مشغول";
     app.innerHTML = `<header class="driver-header">
       <div>
         <h1>طلبات الدليفري</h1>
-        <p>${state.driverName ? `السائق: ${esc(state.driverName)}` : "كل الطلبات المحولة للسائقين"}</p>
+        <p>${state.driverName ? `السائق: ${esc(state.driverName)}` : "اكتب اسم السائق لفلترة الطلبات"}</p>
       </div>
-      <span>${active.length} طلب حالي</span>
+      <div class="driver-header-actions">
+        <span class="driver-availability ${busy ? "busy" : "available"}">${busy ? "مشغول" : "متاح"}</span>
+        <button class="driver-header-refresh" data-action="refreshDriver">تحديث</button>
+      </div>
     </header>
     <section class="driver-tools">
       <label>اسم السائق<input id="driverNameInput" value="${esc(state.driverName)}" placeholder="اكتب اسم السائق"></label>
-      <button class="driver-btn primary" data-action="saveDriverName">حفظ الاسم</button>
-      ${state.canInstallApp ? `<button class="driver-btn install-driver-btn" data-action="installDriverApp">تثبيت تطبيق السائق</button>` : ""}
-      <button class="driver-btn" data-action="refreshDriver">تحديث</button>
-      <a class="driver-btn" href="index.html">رجوع</a>
+      <button class="driver-btn primary" data-action="saveDriverName">حفظ</button>
+      <button class="driver-btn" data-action="toggleDriverStatus">${state.driverStatus === "متاح" ? "جعله مشغول" : "جعله متاح"}</button>
+      ${state.canInstallApp ? `<button class="driver-btn install-driver-btn" data-action="installDriverApp">تثبيت التطبيق</button>` : ""}
+    </section>
+    <section class="driver-stats">
+      <div><strong>${active.length}</strong><span>حالية</span></div>
+      <div><strong>${done.length}</strong><span>مكتملة</span></div>
+      <div><strong>${K.fmt(stats.collected)}</strong><span>مستلم</span></div>
+      <div><strong>${failed.length}</strong><span>متعثر</span></div>
     </section>
     ${state.toast ? `<div class="driver-toast">${esc(state.toast)}</div>` : ""}
-    ${!db ? `<div class="error-notice">لم يتم الاتصال بـ Firebase. تأكد من نشر الملفات الجديدة ومن قواعد Firestore. ${esc(initError)}</div>` : ""}
-    ${state.loading ? `<div class="driver-loading">جاري تحميل الطلبات...</div>` : ""}
+    ${state.connectionError ? `<div class="driver-connection">الاتصال ضعيف، جاري إعادة المحاولة: ${esc(state.connectionError)}</div>` : ""}
+    ${!db ? `<div class="driver-connection">لم يتم الاتصال بـ Firebase. تأكد من نشر الملفات الجديدة ومن قواعد Firestore. ${esc(initError)}</div>` : ""}
+    ${state.loading ? renderSkeleton() : ""}
+    ${renderNewOrderPopup()}
     <main class="driver-page">
-      <section><h2>الطلبات الحالية</h2>${active.length ? active.map(renderOrderCard).join("") : `<div class="notice">لا توجد طلبات حالية.</div>`}</section>
-      <section><h2>مكتملة اليوم / تعذر التسليم</h2>${done.length ? done.map(renderOrderCard).join("") : `<div class="notice">لا توجد طلبات مكتملة اليوم.</div>`}</section>
+      <section><h2>الطلبات الحالية</h2>${!state.loading && active.length ? active.map(renderOrderCard).join("") : !state.loading ? renderEmpty("لا توجد طلبات حاليًا", "راح تظهر هنا الطلبات المحولة لك من لوحة التحكم.") : ""}</section>
+      <section><h2>مكتملة اليوم</h2>${done.length ? done.map(renderOrderCard).join("") : `<div class="notice">لا توجد طلبات مكتملة اليوم.</div>`}</section>
+      <section><h2>متعذرة / ملغية</h2>${failed.length ? failed.map(renderOrderCard).join("") : `<div class="notice">لا توجد طلبات متعثرة.</div>`}</section>
     </main>`;
   }
 
+  function failureReason() {
+    const reason = window.prompt("سبب تعذر التسليم:\n1- الزبون لا يرد\n2- العنوان غير واضح\n3- الزبون ألغى الطلب\n4- سبب آخر", "الزبون لا يرد");
+    return reason ? reason.trim() : "";
+  }
+
   async function updateDriverStatus(orderId, nextStatus) {
-    if (!db) return;
+    if (!db || state.updatingIds.has(orderId)) return;
     const order = state.orders.find(row => row.id === orderId);
     if (!order) return;
-    const now = Date.now();
-    const entry = {
-      status: nextStatus,
-      atMs: now,
-      by: order.driverName || state.driverName || "driver",
-      driverName: order.driverName || state.driverName || ""
-    };
-    const patch = {
-      status: nextStatus === "تعذر التسليم" ? "تعذر التسليم" : nextStatus === "تم التسليم" ? "تم التسليم" : nextStatus,
-      deliveryStatus: nextStatus,
-      driverLastActionAtMs: now,
-      updatedAtMs: now,
-      statusHistory: firebase.firestore.FieldValue.arrayUnion(entry)
-    };
-    await db.collection("orders").doc(orderId).set(patch, { merge: true });
-    await db.collection("public_order_status").doc(orderId).set({ status: patch.status, deliveryStatus: nextStatus, updatedAtMs: now }, { merge: true });
-    await db.collection("public_customer_orders").doc(orderId).set({ status: patch.status, deliveryStatus: nextStatus, updatedAtMs: now }, { merge: true });
-    showToast(`تم تحديث الحالة إلى: ${nextStatus}`);
+    const current = orderStatus(order);
+    if (!canMoveTo(current, nextStatus)) {
+      showToast("لا يمكن تغيير الحالة بهذا الترتيب.");
+      return;
+    }
+    let reason = "";
+    if (nextStatus === "تم التسليم" && !window.confirm("تأكيد إتمام وتسليم الطلب؟")) return;
+    if (nextStatus === "تعذر التسليم") {
+      reason = failureReason();
+      if (!reason) return;
+    }
+    state.updatingIds.add(orderId);
+    render();
+    try {
+      const now = Date.now();
+      const entry = {
+        status: nextStatus,
+        atMs: now,
+        by: order.driverName || state.driverName || "driver",
+        driverName: order.driverName || state.driverName || "",
+        reason
+      };
+      const patch = {
+        status: nextStatus,
+        deliveryStatus: nextStatus,
+        driverLastActionAtMs: now,
+        updatedAtMs: now,
+        statusHistory: firebase.firestore.FieldValue.arrayUnion(entry)
+      };
+      if (reason) patch.deliveryFailureReason = reason;
+      await db.collection("orders").doc(orderId).set(patch, { merge: true });
+      await db.collection("public_order_status").doc(orderId).set({ status: nextStatus, deliveryStatus: nextStatus, updatedAtMs: now }, { merge: true });
+      await db.collection("public_customer_orders").doc(orderId).set({ status: nextStatus, deliveryStatus: nextStatus, updatedAtMs: now }, { merge: true });
+      if (state.popupOrderId === orderId && nextStatus === "استلم السائق الطلب") state.popupOrderId = "";
+      showToast("تم تحديث حالة الطلب بنجاح ✅");
+    } catch (error) {
+      showToast(`تعذر تحديث الحالة: ${error.message}`);
+    } finally {
+      state.updatingIds.delete(orderId);
+      render();
+    }
   }
 
   app.addEventListener("click", async event => {
@@ -222,6 +341,12 @@
       state.driverName = document.getElementById("driverNameInput")?.value.trim() || "";
       localStorage.setItem("kd_driver_name", state.driverName);
       showToast("تم حفظ اسم السائق.");
+      render();
+    }
+    if (el.dataset.action === "toggleDriverStatus") {
+      state.driverStatus = state.driverStatus === "متاح" ? "مشغول" : "متاح";
+      localStorage.setItem("kd_driver_status", state.driverStatus);
+      render();
     }
     if (el.dataset.action === "installDriverApp") {
       if (!deferredInstallPrompt) {
@@ -235,6 +360,16 @@
       showToast(choice?.outcome === "accepted" ? "تم بدء تثبيت تطبيق السائق." : "يمكن تثبيت التطبيق لاحقًا من المتصفح.");
     }
     if (el.dataset.action === "refreshDriver") render();
+    if (el.dataset.action === "closePopup") {
+      state.popupOrderId = "";
+      state.popupCount = 0;
+      render();
+    }
+    if (el.dataset.action === "viewPopupOrder") {
+      document.getElementById(`driverOrder-${el.dataset.orderId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      state.popupOrderId = "";
+      render();
+    }
     if (el.dataset.copyAddress) {
       const order = state.orders.find(row => row.id === el.dataset.copyAddress);
       await navigator.clipboard?.writeText(order?.customer?.address || "");
@@ -258,17 +393,27 @@
       const previous = new Set(state.seenIds || []);
       state.orders = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
       state.loading = false;
-      const fresh = state.orders.find(order => !previous.has(order.id) && Date.now() - Number(order.driverAssignedAtMs || order.updatedAtMs || 0) < 10 * 60 * 1000);
-      state.seenIds = Array.from(new Set(state.orders.map(order => order.id))).slice(0, 80);
-      localStorage.setItem("kd_driver_seen_ids", JSON.stringify(state.seenIds));
+      state.connectionError = "";
+      const freshOrders = state.orders.filter(order =>
+        !previous.has(order.id) &&
+        Date.now() - Number(order.driverAssignedAtMs || order.updatedAtMs || 0) < 10 * 60 * 1000
+      );
+      state.seenIds = Array.from(new Set(state.orders.map(order => order.id))).slice(0, 100);
+      write("kd_driver_seen_ids", state.seenIds);
+      if (freshOrders.length) {
+        const newest = freshOrders.sort((a, b) => Number(b.driverAssignedAtMs || 0) - Number(a.driverAssignedAtMs || 0))[0];
+        state.popupOrderId = newest.id;
+        state.popupCount = freshOrders.length;
+      }
       render();
-      if (fresh) {
-        showToast(`وصل طلب جديد للسائق #${fresh.id.slice(0, 8)}`);
+      if (freshOrders.length) {
+        showToast("وصل طلب دليفري جديد");
         playNewOrderSignal();
       }
     }, error => {
       state.loading = false;
-      showToast(`تعذر تحميل طلبات السائق: ${error.message}`);
+      state.connectionError = error.message || "تعذر تحميل الطلبات.";
+      render();
     });
   }
 

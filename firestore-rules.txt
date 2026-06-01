@@ -46,7 +46,8 @@ service cloud.firestore {
             'deliveryStatus',
             'driverLastActionAtMs',
             'updatedAtMs',
-            'statusHistory'
+            'statusHistory',
+            'deliveryFailureReason'
           ]));
       allow delete: if signedIn();
     }

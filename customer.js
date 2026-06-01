@@ -38,6 +38,7 @@
     routeError: "",
     routeTimer: null,
     canInstallApp: false,
+    menuOpen: false,
     assistantOpen: false,
     assistantTyping: false,
     assistantMessages: read("kd_assistant_chat", [
@@ -482,15 +483,21 @@
             <div><h1>${escapeHtml(settings.restaurantName || "كباب الديرة")}</h1><p>${restaurantOpenInfo().open ? "مفتوح الآن 🔥" : "مغلق حالياً"} · ${escapeHtml(settings.address || "")}</p></div>
           </div>
           <div class="header-actions">
-            <button class="header-action-btn" data-action="back" title="رجوع"><span>‹</span><strong>رجوع</strong></button>
-            <button class="header-action-btn" data-action="track" title="تتبع الطلب"><span>⌁</span><strong>تتبع الطلب</strong></button>
-            <button class="header-action-btn" data-action="orders" title="طلباتك"><span>▤</span><strong>طلباتك</strong></button>
-            <button class="header-action-btn" data-action="profile" title="حسابي"><span>☻</span><strong>حسابي</strong></button>
+            <div class="customer-menu-wrap">
+              <button class="hamburger-btn" data-action="toggleMenu" aria-label="القائمة">☰</button>
+              ${state.menuOpen ? `<div class="customer-menu-dropdown">
+                <button data-action="back"><span>‹</span><strong>رجوع</strong></button>
+                <button data-action="track"><span>⌁</span><strong>تتبع الطلب</strong></button>
+                <button data-action="profile"><span>☻</span><strong>الملف الشخصي</strong></button>
+                <button data-action="orders"><span>▤</span><strong>طلباتك</strong></button>
+              </div>` : ""}
+            </div>
             ${renderInstallButton("header-install")}
             <button class="ghost-btn" data-action="chooseType">نوع الطلب</button>
           </div>
         </div>
       </header>
+      ${state.menuOpen ? `<button class="menu-backdrop" data-action="closeMenu" aria-label="إغلاق القائمة"></button>` : ""}
       ${renderAnnouncement(settings)}
       <section class="page">
         ${state.firebaseError ? `<div class="notice error-notice">${escapeHtml(state.firebaseError)}</div>` : ""}
@@ -668,9 +675,8 @@
     const categories = activeCategories();
     return `<div class="category-note-bar">${escapeHtml(state.settings.customerHeroText || "اختر القسم واطلب أشهى مشويات كباب الديرة")}</div>
       ${renderReorderButton()}
-      ${renderPopularSection()}
       <div class="toolbar"><h2>اختر القسم</h2><span class="muted">التحديثات تظهر مباشرة</span></div>
-      <div class="category-grid">${categories.length ? categories.map(c => `
+      <div class="category-grid">${renderPopularCategoryCard()}${categories.length ? categories.map(c => `
         <button class="category-card luxury-category-card ${c.isOffers ? "offer" : ""}" data-category="${c.id}">
           <span class="category-image" ${c.imageUrl ? `style="background-image:url('${cssUrl(c.imageUrl)}')"` : ""}></span>
           <span class="category-content">
@@ -686,13 +692,38 @@
   function popularItems() {
     if (state.settings.popularEnabled === false) return [];
     const counts = new Map(state.popularSales.map(row => [row.id, Number(row.quantity || row.count || 0)]));
-    return state.items
+    const soldItems = state.items
       .filter(item => {
         const category = categoryById(item.categoryId);
         return item.deleted !== true && item.visible !== false && counts.has(item.id) && category && categoryAllowedForOrder(category);
       })
       .sort((a, b) => (counts.get(b.id) || 0) - (counts.get(a.id) || 0))
       .slice(0, 6);
+    if (soldItems.length) return soldItems;
+    const manual = state.items
+      .filter(item => {
+        const category = categoryById(item.categoryId);
+        return item.deleted !== true && item.visible !== false && category && categoryAllowedForOrder(category) && (item.isPopular || item.featured || item.isFeatured || item.isOffer);
+      })
+      .sort((a, b) => Number(a.order || 0) - Number(b.order || 0))
+      .slice(0, 6);
+    if (manual.length) return manual;
+    return activeCategories().flatMap(category => activeItems(category.id)).filter(isItemOrderable).slice(0, 6);
+  }
+
+  function renderPopularCategoryCard() {
+    const list = popularItems();
+    if (!list.length || state.settings.popularEnabled === false) return "";
+    return `<button class="category-card popular-category-card" data-category="__popular">
+      <span class="popular-category-glow"></span>
+      <span class="popular-category-content">
+        <span class="popular-hot-badge">Hot</span>
+        <strong>🔥 الأكثر طلبًا</strong>
+        <small>الأصناف الأعلى طلبًا من الزبائن</small>
+        <span class="category-badge">${list.length} أصناف</span>
+      </span>
+      <span class="category-arrow">‹</span>
+    </button>`;
   }
 
   function renderPopularSection() {
@@ -718,8 +749,9 @@
   }
 
   function renderItems() {
-    const category = state.categories.find(c => c.id === state.selectedCategory) || {};
-    const items = activeItems(state.selectedCategory);
+    const isPopularView = state.selectedCategory === "__popular";
+    const category = isPopularView ? { name: "🔥 الأكثر طلبًا" } : (state.categories.find(c => c.id === state.selectedCategory) || {});
+    const items = isPopularView ? popularItems() : activeItems(state.selectedCategory);
     return `<div class="toolbar">
         <button class="ghost-btn" data-action="back">رجوع</button>
         <h2>${escapeHtml(category.name || "الأصناف")}</h2>
@@ -1227,7 +1259,7 @@
             ${["شنو عندكم؟", "شنو العروض؟", "شكد سعر كباب لحم؟", "وين مكانكم؟", "شلون أطلب؟", "عندكم دليفري؟", "شنو تنصحني؟"].map(q => `<button data-quick="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join("")}
           </div>
           <div class="assistant-messages">
-            ${state.assistantMessages.map(msg => `<div class="assistant-msg ${msg.from === "user" ? "user" : "bot"}"><p>${escapeHtml(msg.text).replace(/\n/g, "<br>")}</p>${msg.itemId ? `<button class="assistant-add-btn" data-chat-add="${escapeHtml(msg.itemId)}">أضف للسلة</button>` : ""}${(msg.variants || []).length ? `<div class="assistant-variant-actions">${msg.variants.map(variant => `<button class="assistant-variant-btn" data-chat-add="${escapeHtml(variant.itemId)}" data-chat-option="${escapeHtml(variant.optionId || "default")}" ${variant.available ? "" : "disabled"}>${escapeHtml(variant.label)} <span>${variant.available ? K.fmt(variant.price) : "غير متوفر"}</span></button>`).join("")}</div>` : ""}</div>`).join("")}
+            ${state.assistantMessages.map(msg => `<div class="assistant-msg ${msg.from === "user" ? "user" : "bot"}"><p>${escapeHtml(msg.text).replace(/\n/g, "<br>")}</p>${msg.itemId ? `<button class="assistant-add-btn" data-chat-add="${escapeHtml(msg.itemId)}">أضف للسلة</button>` : ""}${(msg.variants || []).length ? `<div class="assistant-variant-actions">${msg.variants.map(variant => `<button class="assistant-variant-btn" data-chat-add="${escapeHtml(variant.itemId)}" data-chat-option="${escapeHtml(variant.optionId || "default")}" ${variant.available ? "" : "disabled"}>${escapeHtml(variant.label)} <span>${variant.available ? `${K.fmt(variant.price)} | إضافة` : "غير متوفر"}</span></button>`).join("")}</div>` : ""}</div>`).join("")}
           </div>
           <div class="assistant-input">
             <input id="assistantInput" placeholder="اكتب: عندكم كباب لحم؟">
@@ -1958,6 +1990,19 @@
   app.addEventListener("click", async event => {
     const el = event.target.closest("[data-action],[data-type],[data-category],[data-item],[data-add],[data-chat-add],[data-quick],[data-inc],[data-dec]");
     if (!el) return;
+    if (el.dataset.action === "toggleMenu") {
+      state.menuOpen = !state.menuOpen;
+      render();
+      return;
+    }
+    if (el.dataset.action === "closeMenu") {
+      state.menuOpen = false;
+      render();
+      return;
+    }
+    if (state.menuOpen && ["back", "track", "orders", "profile", "chooseType", "checkout"].includes(el.dataset.action || "")) {
+      state.menuOpen = false;
+    }
     if (el.dataset.action === "startOrder") {
       state.screen = "orderType";
       render();
