@@ -1,4 +1,4 @@
-const CACHE_NAME = "kabab-aldeera-v58";
+const CACHE_NAME = "kabab-aldeera-v61";
 const ASSETS = [
   "./",
   "./index.html",

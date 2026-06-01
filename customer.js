@@ -485,12 +485,6 @@
           <div class="header-actions">
             <div class="customer-menu-wrap">
               <button class="hamburger-btn" data-action="toggleMenu" aria-label="القائمة">☰</button>
-              ${state.menuOpen ? `<div class="customer-menu-dropdown">
-                <button data-action="back"><span>‹</span><strong>رجوع</strong></button>
-                <button data-action="track"><span>⌁</span><strong>تتبع الطلب</strong></button>
-                <button data-action="profile"><span>☻</span><strong>الملف الشخصي</strong></button>
-                <button data-action="orders"><span>▤</span><strong>طلباتك</strong></button>
-              </div>` : ""}
             </div>
             ${renderInstallButton("header-install")}
             <button class="ghost-btn" data-action="chooseType">نوع الطلب</button>
@@ -498,6 +492,12 @@
         </div>
       </header>
       ${state.menuOpen ? `<button class="menu-backdrop" data-action="closeMenu" aria-label="إغلاق القائمة"></button>` : ""}
+      ${state.menuOpen ? `<div class="customer-menu-dropdown" role="menu" aria-label="قائمة الزبون">
+        <button data-action="back" role="menuitem"><span>‹</span><strong>رجوع</strong></button>
+        <button data-action="track" role="menuitem"><span>⌁</span><strong>تتبع الطلب</strong></button>
+        <button data-action="profile" role="menuitem"><span>☻</span><strong>الملف الشخصي</strong></button>
+        <button data-action="orders" role="menuitem"><span>▤</span><strong>طلباتك</strong></button>
+      </div>` : ""}
       ${renderAnnouncement(settings)}
       <section class="page">
         ${state.firebaseError ? `<div class="notice error-notice">${escapeHtml(state.firebaseError)}</div>` : ""}

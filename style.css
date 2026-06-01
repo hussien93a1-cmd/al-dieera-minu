@@ -435,26 +435,34 @@ img { max-width: 100%; display: block; }
   line-height: 1;
 }
 .customer-menu-dropdown {
-  position: absolute;
-  inset-block-start: calc(100% + 10px);
-  inset-inline-end: 0;
-  z-index: 50;
+  position: fixed;
+  top: 82px;
+  left: 18px;
+  right: auto;
+  inset-inline-start: auto;
+  inset-inline-end: auto;
+  z-index: 10020;
   display: grid;
   gap: 7px;
-  width: min(230px, calc(100vw - 28px));
+  width: min(260px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
   border: 1px solid rgba(254,215,170,.9);
   border-radius: 18px;
   padding: 10px;
   background: rgba(255,255,255,.96);
   box-shadow: 0 22px 50px rgba(15,23,42,.18);
   backdrop-filter: blur(12px);
+  direction: rtl;
+  pointer-events: auto;
 }
 .customer-menu-dropdown button {
-  display: grid;
-  grid-template-columns: 32px 1fr;
+  display: flex;
   gap: 9px;
   align-items: center;
+  justify-content: flex-start;
   min-height: 42px;
+  width: 100%;
+  min-width: 0;
   border: 0;
   border-radius: 13px;
   padding: 8px 10px;
@@ -464,8 +472,9 @@ img { max-width: 100%; display: block; }
   text-align: right;
 }
 .customer-menu-dropdown span {
-  display: grid;
+  display: inline-grid;
   place-items: center;
+  flex: 0 0 30px;
   width: 30px;
   height: 30px;
   border-radius: 10px;
@@ -475,13 +484,19 @@ img { max-width: 100%; display: block; }
   font-weight: 900;
 }
 .customer-menu-dropdown strong {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 13px;
   font-weight: 900;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .menu-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 25;
+  z-index: 10000;
   border: 0;
   background: transparent;
 }
@@ -1446,11 +1461,11 @@ th { background: #fff7ed; font-weight: 900; color: #7c2d12; }
   .header-actions {
     position: absolute;
     left: 14px;
-    top: 50%;
-    z-index: 36;
+    top: 18px;
+    z-index: 10030;
     width: auto;
     display: flex;
-    transform: translateY(-50%);
+    transform: none;
   }
   .header-actions .ghost-btn { display: none; }
   .header-install { display: none; }
@@ -1461,12 +1476,33 @@ th { background: #fff7ed; font-weight: 900; color: #7c2d12; }
     border-radius: 15px;
   }
   .customer-menu-dropdown {
-    position: fixed;
     top: 72px;
-    left: 14px;
-    right: auto;
-    inset-inline-end: auto;
-    width: min(230px, calc(100vw - 28px));
+    left: 12px !important;
+    right: auto !important;
+    inset-inline-start: auto !important;
+    inset-inline-end: auto !important;
+    width: min(260px, calc(100vw - 24px));
+    max-width: calc(100vw - 24px);
+    z-index: 10040;
+  }
+  .customer-menu-dropdown button {
+    display: flex;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .customer-menu-dropdown span {
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+  }
+  .customer-menu-dropdown strong {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .header-action-btn {
     width: 100%;
