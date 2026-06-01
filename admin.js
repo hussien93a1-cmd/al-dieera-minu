@@ -49,6 +49,7 @@
     addons: K.localSync.read()?.addons || [],
     customers: [],
     editing: null,
+    settingsTab: localStorage.getItem("kd_admin_settings_tab") || "general",
     modal: "",
     selectedOrderId: "",
     orderDetailsFull: false,
@@ -1071,8 +1072,83 @@
       </div>`;
   }
 
+  function renderSettingsTabbed(s) {
+    const settingTabs = [
+      ["general", "الإعدادات العامة"],
+      ["theme", "إعدادات الثيم"],
+      ["cards", "إعداد بطاقات الأصناف"],
+      ["cardColors", "ألوان بطاقات الأصناف"],
+      ["banner", "بانر صفحة الزبون"],
+      ["ai", "المجيب الآلي"],
+      ["delivery", "الدليفري"],
+      ["printing", "الطباعة"],
+      ["backup", "حفظ واستيراد"]
+    ];
+    if (!settingTabs.some(([id]) => id === state.settingsTab)) state.settingsTab = "general";
+    const active = id => state.settingsTab === id ? "active" : "";
+    const panel = (id, title, desc, body) => `<section class="settings-tab-panel ${active(id)}" data-settings-panel="${id}">
+      <div class="settings-section-head"><h3>${title}</h3><p>${desc}</p></div>${body}
+    </section>`;
+    return `<section class="settings-page">
+      <div class="settings-tabs" role="tablist">${settingTabs.map(([id, label]) => `<button type="button" class="${active(id)}" data-settings-tab="${id}">${label}</button>`).join("")}</div>
+      <form class="stack settings-form" data-form="settings">
+        ${panel("general", "الإعدادات العامة", "بيانات المطعم الأساسية وما يظهر في صفحة الزبون.", `
+          <div class="settings-grid"><label>اسم المطعم<input id="setName" value="${esc(s.restaurantName)}"></label><label>رابط الشعار<input id="setLogo" value="${esc(s.logoUrl)}"></label><label>العملة<input id="setCurrency" value="${esc(s.currency || K.currency)}"></label></div>
+          <div class="settings-grid"><label>الهاتف 1<input id="setPhone1" value="${esc((s.phones || [])[0] || "")}"></label><label>الهاتف 2<input id="setPhone2" value="${esc((s.phones || [])[1] || "")}"></label><label>واتساب الطلبات<input id="setWhatsapp" value="${esc(s.whatsappNumber || "07838468817")}" placeholder="07838468817 أو +9647838468817"></label></div>
+          <div class="settings-grid"><label>العنوان<input id="setAddress" value="${esc(s.address || "")}"></label><label>شريط أعلى الأقسام<input id="setCustomerHeroText" value="${esc(s.customerHeroText || "اختر القسم واطلب أشهى مشويات كباب الديرة")}"></label><label>رسالة الإغلاق<input id="setClosed" value="${esc(s.closedMessage || "")}"></label></div>
+          <div class="settings-grid"><label><input id="setOpen" type="checkbox" ${s.isOpen ? "checked" : ""}> المطعم مفتوح</label><label><input id="setWhatsappEnabled" type="checkbox" ${s.whatsappEnabled ? "checked" : ""}> واتساب كخيار إضافي</label><label><input id="setPopularEnabled" type="checkbox" ${s.popularEnabled !== false ? "checked" : ""}> إظهار الأكثر طلبًا</label></div>
+          <div class="settings-grid"><label>وقت الفتح<input id="setOpenTime" type="time" value="${esc(s.openTime || "12:00")}"></label><label>وقت الإغلاق<input id="setCloseTime" type="time" value="${esc(s.closeTime || "00:00")}"></label><label>أوقات الدوام<input id="setHours" value="${esc(s.workingHours || "")}"></label></div>
+          <div class="settings-grid"><label>الحد الأدنى للطلب<input id="setMinimum" type="number" value="${esc(s.minimumOrder || 0)}"></label></div>
+        `)}
+        ${panel("theme", "إعدادات الثيم", "ألوان واجهة الزبون فقط، بدون تغيير ألوان لوحة التحكم.", `
+          <div class="settings-grid"><label>اختيار الثيم<select id="setCustomerTheme"><option value="orange" ${!s.customerTheme || s.customerTheme === "orange" ? "selected" : ""}>Orange Classic</option><option value="sky" ${s.customerTheme === "sky" ? "selected" : ""}>Sky Blue + White</option><option value="dark" ${s.customerTheme === "dark" ? "selected" : ""}>Dark Mode</option><option value="custom" ${s.customerTheme === "custom" ? "selected" : ""}>Custom Theme</option></select></label></div>
+          <div class="settings-grid"><label>Primary<input id="setThemePrimary" type="color" value="${esc(s.themeCustom?.primary || "#38BDF8")}"></label><label>Secondary<input id="setThemeSecondary" type="color" value="${esc(s.themeCustom?.secondary || "#0EA5E9")}"></label><label>Light<input id="setThemeLight" type="color" value="${esc(s.themeCustom?.light || "#E0F7FF")}"></label><label>Soft Background<input id="setThemeBackground" type="color" value="${esc(s.themeCustom?.background || "#F8FCFF")}"></label><label>Text<input id="setThemeText" type="color" value="${esc(s.themeCustom?.text || "#0F172A")}"></label><label>Accent<input id="setThemeAccent" type="color" value="${esc(s.themeCustom?.accent || "#7DD3FC")}"></label><label>Hover<input id="setThemeHover" type="color" value="${esc(s.themeCustom?.hover || "#0284C7")}"></label></div>
+        `)}
+        ${panel("cards", "إعداد بطاقات الأصناف", "اختيار نمط بطاقة الصنف ومعاينة طريقة العرض.", `
+          <div class="settings-grid"><label>شكل بطاقة الصنف<select id="setItemCardStyle"><option value="image" ${!s.itemCardStyle || s.itemCardStyle === "image" ? "selected" : ""}>بطاقات بالصورة الحالية</option><option value="no_image_luxury" ${s.itemCardStyle === "no_image_luxury" ? "selected" : ""}>Premium بدون صور</option></select></label><label><input type="checkbox" ${s.itemCardStyle === "no_image_luxury" ? "checked" : ""} disabled> تفعيل بدون صور</label><label><input type="checkbox" ${s.itemCardStyle !== "no_image_luxury" ? "checked" : ""} disabled> تفعيل الصور إن وجدت</label></div>
+          <div class="settings-preview-note">اختيار Premium يخفي صور الأصناف من صفحة الزبون ويستخدم تصميمًا فخمًا بدون صور.</div>
+        `)}
+        ${panel("cardColors", "تخصيص ألوان بطاقات الأصناف", "تحكم كامل بالألوان والحدود والظلال مع معاينة مباشرة.", renderItemCardCustomizer())}
+        ${panel("banner", "بانر أعلى صفحة الزبون", "رسالة مناسبات أو ملاحظات تظهر أعلى صفحة الزبون.", `
+          <div class="settings-grid"><label><input id="setAnnouncementEnabled" type="checkbox" ${s.announcementEnabled ? "checked" : ""}> تفعيل البانر</label><label>عنوان البانر<input id="setAnnouncementTitle" value="${esc(s.announcementTitle || "")}" placeholder="مثال: تهنئة بمناسبة العيد"></label><label>لون البانر<input type="color" value="${esc(s.announcementBg || "#fff7ed")}"></label></div>
+          <label>نص البانر<textarea id="setAnnouncementText" placeholder="اكتب ملاحظة أو تهنئة">${esc(s.announcementText || "")}</textarea></label>
+          <div class="settings-grid"><label>رابط صورة البانر<input id="setAnnouncementImage" value="${esc(s.announcementImageUrl || "")}" placeholder="https://..."></label><label>رفع صورة<input id="setAnnouncementImageFile" type="file" accept="image/*"></label><label>لون النص<input type="color" value="${esc(s.announcementTextColor || "#1c1917")}"></label></div>
+          <div class="settings-grid"><label>تاريخ البداية<input type="date" value="${esc(s.announcementStartDate || "")}"></label><label>تاريخ النهاية<input type="date" value="${esc(s.announcementEndDate || "")}"></label></div>
+          <div class="settings-banner-preview">${esc(s.announcementTitle || "معاينة البانر")} - ${esc(s.announcementText || "اكتب نص البانر ليظهر هنا")}</div>
+        `)}
+        ${panel("ai", "إعدادات المجيب الآلي", "خيارات واجهة المساعد الذكي في صفحة الزبون.", `
+          <div class="settings-grid"><label><input type="checkbox" ${s.assistantEnabled !== false ? "checked" : ""}> تفعيل المجيب الآلي</label><label>اسم المساعد<input value="${esc(s.assistantName || "مساعد كباب الديرة")}"></label><label>لون المجيب<input type="color" value="${esc(s.assistantColor || "#f97316")}"></label></div>
+          <label>رسالة الترحيب<textarea>${esc(s.assistantWelcome || "هلا وغلا حبيبي، اسألني عن الأسعار، التوفر، العروض، أو الدليفري.")}</textarea></label>
+          <div class="settings-grid"><label>أزرار الأسئلة السريعة<input value="${esc((s.assistantQuickQuestions || "شنو عندكم؟، شنو العروض؟، عندكم دليفري؟").toString())}"></label><label>حجم الخط<input type="number" value="${esc(s.assistantFontSize || 13)}"></label><label><input type="checkbox" ${s.assistantCartButtons !== false ? "checked" : ""}> أزرار إضافة للسلة</label><label><input type="checkbox" ${s.assistantIraqiDialect !== false ? "checked" : ""}> الرد باللهجة العراقية</label></div>
+        `)}
+        ${panel("delivery", "إعدادات الدليفري", "الموقع، أجور التوصيل، صفحة السائق، ومزود الخرائط.", `
+          <div class="settings-grid"><label><input id="setDeliveryEnabled" type="checkbox" ${s.deliveryEnabled ? "checked" : ""}> تفعيل الدليفري</label><label>رابط صفحة السائق<input value="${esc(s.driverPageUrl || "driver.html")}"></label><label><input type="checkbox" ${s.driverDispatchEnabled !== false ? "checked" : ""}> تفعيل إرسال الطلب للسائق</label></div>
+          <div class="settings-grid"><label>خط عرض المطعم<input id="setLat" type="number" step="any" value="${esc(s.restaurantLat || "")}"></label><label>خط طول المطعم<input id="setLng" type="number" step="any" value="${esc(s.restaurantLng || "")}"></label><label>منطقة المطعم<input id="setArea" value="${esc(s.restaurantArea || "")}"></label></div>
+          <div class="settings-grid"><label>نطاق التوصيل كم<input id="setRadius" type="number" step="0.1" value="${esc(s.deliveryRadiusKm || 7)}"></label><label><input id="setRouteEnabled" type="checkbox" ${s.deliveryRouteEnabled !== false ? "checked" : ""}> حساب حسب مسافة الطريق</label><label>مزود الخرائط<select id="setMapProvider"><option value="osrm" ${s.mapProvider === "osrm" ? "selected" : ""}>OSRM مجاني للاختبار</option><option value="openrouteservice" ${s.mapProvider === "openrouteservice" ? "selected" : ""}>OpenRouteService</option><option value="mapbox" ${s.mapProvider === "mapbox" ? "selected" : ""}>Mapbox</option><option value="google" ${s.mapProvider === "google" ? "selected" : ""}>Google Directions</option></select></label></div>
+          <div class="settings-grid"><label>API Key للخرائط<input id="setMapApiKey" value="${esc(s.mapApiKey || "")}" placeholder="اتركه فارغًا مع OSRM"></label><label>أجور أول 1 كم<input id="setFirstKmFee" type="number" value="${esc(s.deliveryFirstKmFee || s.deliveryFee || 1000)}"></label><label>أجور كل كم إضافي<input id="setExtraKmFee" type="number" value="${esc(s.deliveryExtraKmFee || s.deliveryFeePerKm || 500)}"></label></div>
+          <div class="settings-grid"><label>طريقة التقريب<select id="setRounding"><option value="none" ${s.deliveryRounding === "none" ? "selected" : ""}>بدون تقريب</option><option value="nearest_250_up" ${!s.deliveryRounding || s.deliveryRounding === "nearest_250_up" ? "selected" : ""}>تقريب لأقرب 250 للأعلى</option><option value="ceil_500" ${s.deliveryRounding === "ceil_500" ? "selected" : ""}>تقريب لأقرب 500 للأعلى</option><option value="ceil_1000" ${s.deliveryRounding === "ceil_1000" ? "selected" : ""}>تقريب لأعلى 1000</option><option value="smart" ${s.deliveryRounding === "smart" ? "selected" : ""}>تقريب ذكي</option></select></label><label>أجور ثابتة احتياطية<input id="setFee" type="number" value="${esc(s.deliveryFee || 0)}"></label><label>نوع الأجور<input id="setFeeType" value="${esc(s.deliveryFeeType || "route")}" readonly></label></div>
+          <div class="settings-grid"><label><input type="checkbox" ${s.driverNotificationsEnabled !== false ? "checked" : ""}> إشعارات صفحة السائق</label></div>
+        `)}
+        ${panel("printing", "إعدادات الطباعة", "إعدادات عرض الورق والطباعة التلقائية ورسائل الفاتورة.", `
+          <div class="settings-grid"><label>اسم الطابعة<input value="${esc(s.printerName || "")}"></label><label>عرض الورق<select><option ${!s.paperWidth || s.paperWidth === "58mm" ? "selected" : ""}>58mm</option><option ${s.paperWidth === "80mm" ? "selected" : ""}>80mm</option></select></label><label><input type="checkbox" ${s.customerPrinterEnabled !== false ? "checked" : ""}> طابعة الزبون</label><label><input type="checkbox" ${s.kitchenPrinterEnabled !== false ? "checked" : ""}> طابعة المطبخ</label></div>
+          <div class="settings-grid"><label><input id="setAutoPrintOnNew" type="checkbox" ${s.autoPrintOnNew ? "checked" : ""}> طباعة تلقائية عند وصول الطلب</label><label><input id="setAutoPrintOnAccept" type="checkbox" ${s.autoPrintOnAccept ? "checked" : ""}> طباعة تلقائية عند قبول الطلب</label><label>اختبار الطباعة<button type="button" class="ghost-btn">اختبار الطباعة</button></label></div>
+          <div class="settings-grid"><label>نص رأس الفاتورة<input value="${esc(s.invoiceHeader || s.restaurantName || "كباب الديرة")}"></label><label>نص ذيل الفاتورة<input value="${esc(s.invoiceFooter || "شكرًا لاختياركم كباب الديرة")}"></label></div>
+          <div class="settings-grid"><label>عدد الطلبات المعروضة<input id="setOrdersLimit" type="number" min="20" value="${esc(s.ordersLimit || 200)}"></label><label>مدة تمييز الطلب الجديد<input id="setNewOrderMinutes" type="number" value="${esc(s.newOrderHighlightMinutes || 10)}"></label><label>ترتيب الطلبات<select id="setOrdersDefaultSort"><option value="newest" ${s.ordersDefaultSort === "newest" ? "selected" : ""}>الأحدث أولًا</option><option value="oldest" ${s.ordersDefaultSort === "oldest" ? "selected" : ""}>الأقدم أولًا</option><option value="status" ${s.ordersDefaultSort === "status" ? "selected" : ""}>حسب الحالة</option></select></label></div>
+          <div class="settings-grid"><label><input id="setShowDoneOrders" type="checkbox" ${s.showDoneOrders !== false ? "checked" : ""}> إظهار المكتملة</label><label><input id="setShowCanceledOrders" type="checkbox" ${s.showCanceledOrders !== false ? "checked" : ""}> إظهار الملغية</label><label><input id="setHighlightNewOrders" type="checkbox" ${s.highlightNewOrders !== false ? "checked" : ""}> تمييز الطلبات الجديدة</label><label><input id="setManualStatusChange" type="checkbox" ${s.manualStatusChange !== false ? "checked" : ""}> تغيير الحالة يدويًا</label></div>
+        `)}
+        ${panel("backup", "حفظ واستيراد", "حفظ الإعدادات والنسخ الاحتياطي والاستيراد.", `
+          <div class="settings-grid"><label><input id="setWhatsappStatusEnabled" type="checkbox" ${s.whatsappStatusEnabled !== false ? "checked" : ""}> رسائل واتساب عند تغيير الحالة</label><label>رسالة القبول<input id="setWaAccepted" value="${esc(s.whatsappAcceptedMessage || "")}"></label><label>رسالة الجاهزية<input id="setWaReady" value="${esc(s.whatsappReadyMessage || "")}"></label><label>رسالة مع السائق<input id="setWaDriver" value="${esc(s.whatsappDriverMessage || "")}"></label><label>رسالة الإكمال<input id="setWaCompleted" value="${esc(s.whatsappCompletedMessage || "")}"></label><label>رسالة الإلغاء<input id="setWaCanceled" value="${esc(s.whatsappCanceledMessage || "")}"></label></div>
+          <div class="settings-actions"><button class="primary-btn" type="submit">حفظ الإعدادات</button><button type="button" class="ghost-btn" data-action="downloadBackup">تصدير البيانات JSON</button><button type="button" class="warning-btn" data-action="restoreBackup">استيراد البيانات</button><button type="button" class="danger-btn" data-action="resetSettings">إعادة الإعدادات الافتراضية</button></div>
+          <label>استيراد JSON<textarea id="backupJson" class="json-box" placeholder='{"categories":[],"items":[]}'></textarea></label>
+        `)}
+        <div class="settings-save-bar"><button class="primary-btn" type="submit">حفظ الإعدادات</button></div>
+      </form>
+    </section>`;
+  }
+
   function renderSettings() {
     const s = state.settings;
+    return renderSettingsTabbed(s);
     return `<section class="panel"><form class="stack" data-form="settings">
       <div class="form-grid"><label>اسم المطعم<input id="setName" value="${esc(s.restaurantName)}"></label><label>الشعار URL<input id="setLogo" value="${esc(s.logoUrl)}"></label><label>العملة<input id="setCurrency" value="${esc(s.currency || K.currency)}"></label></div>
       <div class="form-grid"><label>الهاتف 1<input id="setPhone1" value="${esc((s.phones || [])[0] || "")}"></label><label>الهاتف 2<input id="setPhone2" value="${esc((s.phones || [])[1] || "")}"></label><label>واتساب الطلبات<input id="setWhatsapp" value="${esc(s.whatsappNumber || "07838468817")}" placeholder="07838468817 أو +9647838468817"></label></div>
@@ -1860,9 +1936,15 @@
 
   app.addEventListener("click", async event => {
     primeAudio();
-    const el = event.target.closest("[data-tab],[data-action],[data-edit-category],[data-toggle-category],[data-delete-category],[data-edit-item],[data-toggle-item],[data-delete-item],[data-edit-addon],[data-toggle-addon],[data-delete-addon],[data-archive],[data-delete-order],[data-print],[data-print-kitchen],[data-print-invoice],[data-print-driver],[data-copy-order],[data-copy-phone],[data-dismiss-order-popup],[data-show-full-details],[data-status-quick],[data-order-open],[data-accept-order],[data-reject-order],[data-export],[data-remove-option],[data-handle-captain-call],[data-order-tab],[data-assign-driver],[data-send-driver],[data-internal-note]");
+    const el = event.target.closest("[data-tab],[data-settings-tab],[data-action],[data-edit-category],[data-toggle-category],[data-delete-category],[data-edit-item],[data-toggle-item],[data-delete-item],[data-edit-addon],[data-toggle-addon],[data-delete-addon],[data-archive],[data-delete-order],[data-print],[data-print-kitchen],[data-print-invoice],[data-print-driver],[data-copy-order],[data-copy-phone],[data-dismiss-order-popup],[data-show-full-details],[data-status-quick],[data-order-open],[data-accept-order],[data-reject-order],[data-export],[data-remove-option],[data-handle-captain-call],[data-order-tab],[data-assign-driver],[data-send-driver],[data-internal-note]");
     if (!el) return;
     if (el.dataset.tab) { state.tab = el.dataset.tab; state.editing = null; render(); }
+    if (el.dataset.settingsTab) {
+      state.settingsTab = el.dataset.settingsTab;
+      localStorage.setItem("kd_admin_settings_tab", state.settingsTab);
+      render();
+      return;
+    }
     if (el.dataset.orderTab) { state.orderFilters.tab = el.dataset.orderTab; render(); }
     if (el.dataset.action === "logout") await services.auth.signOut();
     if (el.dataset.action === "enableAudio") { audioReady = true; }
@@ -1949,6 +2031,13 @@
     if (el.dataset.action === "repairVisibility") await repairVisibility();
     if (el.dataset.action === "resetItemCardTheme") resetItemCardTheme();
     if (el.dataset.action === "importItemCardTheme") importItemCardTheme();
+    if (el.dataset.action === "resetSettings" && confirm("إعادة الإعدادات الافتراضية؟ لن يتم حذف الفئات أو الأصناف أو الطلبات.")) {
+      state.settings = { ...K.settingsSeed, menuCleared: state.settings.menuCleared, seedCompleted: state.settings.seedCompleted };
+      await db.collection("settings").doc("main").set(state.settings, { merge: true });
+      clearMenuCache();
+      publishMenuSync();
+      toast("تمت إعادة الإعدادات الافتراضية.");
+    }
     if (el.dataset.action === "downloadBackup") backupData();
     if (el.dataset.action === "restoreBackup") await restoreBackup();
     if (el.dataset.export) exportReport(el.dataset.export);

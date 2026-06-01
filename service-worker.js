@@ -1,4 +1,4 @@
-const CACHE_NAME = "kabab-aldeera-v61";
+const CACHE_NAME = "kabab-aldeera-v63";
 const ASSETS = [
   "./",
   "./index.html",
@@ -16,7 +16,12 @@ const ASSETS = [
   "./icons/icon-512.png",
   "./icons/apple-touch-icon.png",
   "./icons/favicon-32.png",
-  "./icons/favicon-16.png"
+  "./icons/favicon-16.png",
+  "./icons/driver-icon-192.png",
+  "./icons/driver-icon-512.png",
+  "./icons/driver-apple-touch-icon.png",
+  "./icons/driver-favicon-32.png",
+  "./icons/driver-favicon-16.png"
 ];
 
 self.addEventListener("install", event => {
